@@ -8,7 +8,7 @@ cbuffer MotionConstants : register(b0) {
 };
 
 Texture2D<float> DepthTexture : register(t0);
-Texture2D<float> VelocityTexture : register(t1);
+Texture2D<float2> VelocityTexture : register(t1);
 RWTexture2D<float2> MotionTexture : register(u0);
 
 [numthreads(8, 8, 1)]
