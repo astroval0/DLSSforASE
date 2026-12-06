@@ -42,6 +42,8 @@ namespace {
 
         wil::com_ptr<ID3D11Texture2D> Motion;
         wil::com_ptr<ID3D11UnorderedAccessView> MotionUAV;
+        wil::com_ptr<ID3D11Texture2D> DepthCopy;
+        wil::com_ptr<ID3D11UnorderedAccessView> DepthCopyUAV;
         wil::com_ptr<ID3D11Texture2D> Output;
         wil::com_ptr<ID3D11ShaderResourceView> OutputSRV;
         D3D11_TEXTURE2D_DESC OutputDesc = {};
@@ -147,6 +149,8 @@ bool VerifyDlssTextures(const FIntRect& rect) {
 
     GPass.Motion.reset();
     GPass.MotionUAV.reset();
+    GPass.DepthCopy.reset();
+    GPass.DepthCopyUAV.reset();
     GPass.Output.reset();
     GPass.OutputSRV.reset();
 
@@ -166,6 +170,14 @@ bool VerifyDlssTextures(const FIntRect& rect) {
         return false;
     }
 
+    // ngx gets its own float copy of depth, the engines one is typeless d32s8 and it has to guess how to read that
+    desc.Format = DXGI_FORMAT_R32_FLOAT;
+
+    if (FAILED(GPass.Device->CreateTexture2D(&desc, nullptr, GPass.DepthCopy.put())) || FAILED(GPass.Device->CreateUnorderedAccessView(GPass.DepthCopy.get(), nullptr, GPass.DepthCopyUAV.put()))) {
+        spdlog::error("dlss pass: depth copy texture {}x{} failed", width, height);
+        return false;
+    }
+
     desc.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
 
     if (FAILED(GPass.Device->CreateTexture2D(&desc, nullptr, GPass.Output.put())) || FAILED(GPass.Device->CreateShaderResourceView(GPass.Output.get(), nullptr, GPass.OutputSRV.put()))) {
@@ -174,7 +186,7 @@ bool VerifyDlssTextures(const FIntRect& rect) {
     }
 
     GPass.OutputDesc = desc;
-    spdlog::info("dlss pass: motion and output {}x{}", width, height);
+    spdlog::info("dlss pass: motion, depth copy and output {}x{}", width, height);
 
     return true;
 }
@@ -192,17 +204,17 @@ void WriteMotionVectors(const DlssPassInputs& inputs) {
 
     ID3D11Buffer* cb = GPass.MotionCB.get();
     ID3D11ShaderResourceView* srvs[2] = {inputs.Depth.get(), inputs.Velocity.get()};
-    ID3D11UnorderedAccessView* uav = GPass.MotionUAV.get();
+    ID3D11UnorderedAccessView* uavs[2] = {GPass.MotionUAV.get(), GPass.DepthCopyUAV.get()};
 
     GPass.Context->CSSetShader(GPass.MotionVectors.get(), nullptr, 0);
     GPass.Context->CSSetConstantBuffers(0, 1, &cb);
     GPass.Context->CSSetShaderResources(0, 2, srvs);
-    GPass.Context->CSSetUnorderedAccessViews(0, 1, &uav, nullptr);
+    GPass.Context->CSSetUnorderedAccessViews(0, 2, uavs, nullptr);
     GPass.Context->Dispatch((constants.Width + 7) / 8, (constants.Height + 7) / 8, 1);
 
-    // dlss reads Motion next, d3d nulls its srv if our uav is still bound
-    uav = nullptr;
-    GPass.Context->CSSetUnorderedAccessViews(0, 1, &uav, nullptr);
+    // dlss reads both of these next, d3d nulls its srvs if our uavs are still bound
+    ID3D11UnorderedAccessView* none[2] = {};
+    GPass.Context->CSSetUnorderedAccessViews(0, 2, none, nullptr);
 }
 
 void ProbeMotion(const FIntRect& rect) {
@@ -325,13 +337,10 @@ void RunDlssPass(const DlssPassInputs &inputs) {
             ProbeMotion(inputs.Rect);
         }
 
-        wil::com_ptr<ID3D11Resource> depth;
-        inputs.Depth->GetResource(depth.put());
-
         DlssEvaluateInputs dlss;
 
         dlss.Color = inputs.Color.get();
-        dlss.Depth = depth.get();
+        dlss.Depth = GPass.DepthCopy.get();
         dlss.Motion = GPass.Motion.get();
         dlss.Output = GPass.Output.get();
         dlss.Rect = inputs.Rect;

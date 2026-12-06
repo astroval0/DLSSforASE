@@ -128,8 +128,6 @@ bool EvaluateDlss(ID3D11DeviceContext *context, const DlssEvaluateInputs &inputs
     eval.InRenderSubrectDimensions.Height = inputs.Rect.Height();
     eval.InColorSubrectBase.X = inputs.Rect.MinX;
     eval.InColorSubrectBase.Y = inputs.Rect.MinY;
-    eval.InDepthSubrectBase.X = inputs.Rect.MinX;
-    eval.InDepthSubrectBase.Y = inputs.Rect.MinY;
 
     NVSDK_NGX_Result result = NGX_D3D11_EVALUATE_DLSS_EXT(context, GFeature, GParameters, &eval);
 

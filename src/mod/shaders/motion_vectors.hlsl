@@ -10,6 +10,7 @@ cbuffer MotionConstants : register(b0) {
 Texture2D<float> DepthTexture : register(t0);
 Texture2D<float2> VelocityTexture : register(t1);
 RWTexture2D<float2> MotionTexture : register(u0);
+RWTexture2D<float> DepthCopyTexture : register(u1);
 
 [numthreads(8, 8, 1)]
 void main(uint3 id : SV_DispatchThreadID) {
@@ -30,4 +31,5 @@ void main(uint3 id : SV_DispatchThreadID) {
 
     // dlss wants pixels pointing from this frame to the last one, y goes down
     MotionTexture[id.xy] = motion * Size * float2(0.5, -0.5);
+    DepthCopyTexture[id.xy] = depth;
 }
