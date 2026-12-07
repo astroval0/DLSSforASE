@@ -20,6 +20,7 @@
 namespace {
     constexpr int IdLaunch = 101;
     constexpr int IdInject = 102;
+    constexpr int IdMode = 103;
 
     constexpr UINT_PTR StatusTimer = 1;
 
@@ -30,6 +31,10 @@ namespace {
     HWND GLogPane = nullptr;
     HWND GLaunchButton = nullptr;
     HWND GInjectButton = nullptr;
+    HWND GModeBox = nullptr;
+
+    // same order as DlssMode
+    constexpr const wchar_t* ModeLabels[] = {L"Off", L"DLAA"};
 
     wil::unique_handle GSettingsMapping;
     wil::unique_mapview_ptr<DlssSettings> GSettings;
@@ -168,10 +173,23 @@ namespace {
                 GLaunchButton = AddControl(window, L"BUTTON", L"Launch ARK (no BattlEye)", BS_PUSHBUTTON, 16, 224, 200,32, IdLaunch);
                 GInjectButton = AddControl(window, L"BUTTON", L"Inject", BS_PUSHBUTTON, 226, 224, 100, 32, IdInject);
 
+                AddControl(window, L"STATIC", L"DLSS", SS_LEFT, 16, 272, 36, 20, 0);
+                GModeBox = AddControl(window, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL, 56, 268, 160, 200, IdMode);
+
+                for (const wchar_t* label : ModeLabels) {
+                    SendMessageW(GModeBox, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label));
+                }
+
                 UseLauncherLog("launcher");
                 spdlog::info("DLSSforASE {} by AstroVal0 :D", DLSSFORASE_VERSION);
 
                 OpenSettings();
+
+                if (GSettings) {
+                    SendMessageW(GModeBox, CB_SETCURSEL, static_cast<WPARAM>(GSettings->Mode), 0);
+                } else {
+                    EnableWindow(GModeBox, FALSE);
+                }
 
                 SetTimer(window, StatusTimer, 1000, nullptr);
                 RefreshStatus();
@@ -194,6 +212,8 @@ namespace {
                     OnLaunch(window);
                 } else if (LOWORD(wParam) == IdInject) {
                     OnInject(window);
+                } else if (LOWORD(wParam) == IdMode && HIWORD(wParam) == CBN_SELCHANGE && GSettings) {
+                    GSettings->Mode = static_cast<DlssMode>(SendMessageW(GModeBox, CB_GETCURSEL, 0, 0));
                 }
 
                 return 0;
@@ -221,7 +241,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
 
     HWND window = CreateWindowW(windowClass.lpszClassName, L"Astro's DLSS for ASE v" DLSSFORASE_VERSION_W,
                                 WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX, CW_USEDEFAULT, CW_USEDEFAULT,
-                                470, 320,
+                                470, 350,
                                 nullptr, nullptr, instance, nullptr);
 
     ShowWindow(window, showCommand);
