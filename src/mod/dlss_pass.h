@@ -31,3 +31,6 @@ void RunDlssPass(const DlssPassInputs& inputs);
 
 // any thread, true if the last pass got dlss onto scene color
 bool IsDlssPassWorking();
+
+// any thread, true once init failed for good, then everything acts like dlss is off
+bool HasDlssPassFailed();

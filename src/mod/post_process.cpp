@@ -83,7 +83,10 @@ namespace {
     }
 
     void PostProcessDetour(FPostProcessing* postProcessing, FRHICommandListImmediate& cmdList, FViewInfo& view, IPooledRenderTarget*& velocity) {
-        if (IsMainView(&view)) {
+        if (IsMainView(&view) && FrameSettings().Mode == DlssMode::Off) {
+            // dlss history is old once it skipped frames, so the next dlss frame starts with a reset
+            GLastCamera.Valid = false;
+        } else if (IsMainView(&view)) {
             SceneTargets targets = FindSceneTargets();
             const FIntRect& rect = Field<FIntRect>(&view, offset::View_ViewRect);
             const ViewJitter* jitter = FindJitter(&view);

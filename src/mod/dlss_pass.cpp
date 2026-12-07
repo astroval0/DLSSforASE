@@ -60,6 +60,7 @@ namespace {
 
     // render thread reads this to decide if the engine aa can go
     std::atomic<bool> GWorking = false;
+    std::atomic<bool> GFailed = false;
 }
 
 bool InitPass() {
@@ -318,6 +319,7 @@ void RunDlssPass(const DlssPassInputs &inputs) {
     if (!GPass.Tried) {
         GPass.Tried = true;
         GPass.Ready = InitPass();
+        GFailed = !GPass.Ready;
     }
 
     if (!GPass.Ready || !inputs.Color || !inputs.Depth) {
@@ -369,4 +371,8 @@ void RunDlssPass(const DlssPassInputs &inputs) {
 
 bool IsDlssPassWorking() {
     return GWorking;
+}
+
+bool HasDlssPassFailed() {
+    return GFailed;
 }

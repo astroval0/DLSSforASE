@@ -2,11 +2,14 @@
 // Copyright (c) 2026 AstroVal0. Licensed under Apache-2.0, see LICENSE and NOTICE.
 
 #include <algorithm>
+#include <optional>
 #include <spdlog/spdlog.h>
 
 #include "view_setup.h"
+#include "dlss_pass.h"
 #include "engine_types.h"
 #include "hooks.h"
+#include "launcher_settings.h"
 #include "offsets.h"
 
 namespace {
@@ -17,6 +20,9 @@ namespace {
 
     ViewJitter GJitter[4];
 
+    DlssSettings GSettings;
+    std::optional<DlssMode> GLoggedMode;
+
     FViewInfo* ViewAt(FSceneRenderer* renderer, int index) {
         uint8_t* views = Field<uint8_t*>(renderer, offset::SceneRenderer_Views);
 
@@ -24,6 +30,18 @@ namespace {
     }
 
     void ViewSetupDetour(FSceneRenderer* renderer, FRHICommandListImmediate& cmdList) {
+        GSettings = ReadLauncherSettings();
+
+        if (HasDlssPassFailed()) {
+            GSettings.Mode = DlssMode::Off;
+        }
+
+        if (GSettings.Mode != GLoggedMode) {
+            spdlog::info("dlss mode {}", DlssModeName(GSettings.Mode));
+            GLoggedMode = GSettings.Mode;
+        }
+
+        bool dlss = GSettings.Mode != DlssMode::Off;
         int numViews = std::min(Field<int>(renderer, offset::SceneRenderer_Views + 8), 4);
         float before[4][2] = {};
 
@@ -34,7 +52,7 @@ namespace {
             before[i][0] = proj.M[2][0];
             before[i][1] = proj.M[2][1];
 
-            if (IsMainView(view)) {
+            if (dlss && IsMainView(view)) {
                 // we need jittered projection for DLSS, thankfully they left some of that code in.
                 Field<uint8_t>(view, offset::View_AntiAliasingMethod) = AAM_TemporalAA;
 
@@ -83,4 +101,8 @@ const ViewJitter * FindJitter(const FViewInfo *view) {
     }
 
     return nullptr;
+}
+
+const DlssSettings& FrameSettings() {
+    return GSettings;
 }

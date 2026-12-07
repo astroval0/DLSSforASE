@@ -3,6 +3,7 @@
 
 #pragma once
 #include "engine_types.h"
+#include "settings.h"
 
 struct ViewJitter {
     const FViewInfo* View = nullptr;
@@ -15,3 +16,6 @@ struct ViewJitter {
 bool IsMainView(const FViewInfo* view);
 
 const ViewJitter* FindJitter(const FViewInfo* view);
+
+// render thread, the launcher settings for this frame, mode is off if dlss broke
+const DlssSettings& FrameSettings();

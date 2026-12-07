@@ -8,10 +8,12 @@
 #include "inject.h"
 #include "version.h"
 #include <windows.h>
+#include <wil/resource.h>
 #include <string>
 #include <spdlog/spdlog.h>
 
 #include "launcher_log.h"
+#include "settings.h"
 
 #pragma comment(linker, "\"/manifestdependency:type='win32' name='Microsoft.Windows.Common-Controls' version='6.0.0.0' processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'\"")
 
@@ -28,6 +30,9 @@ namespace {
     HWND GLogPane = nullptr;
     HWND GLaunchButton = nullptr;
     HWND GInjectButton = nullptr;
+
+    wil::unique_handle GSettingsMapping;
+    wil::unique_mapview_ptr<DlssSettings> GSettings;
 
     std::wstring ExeDirectory() {
         wchar_t path[MAX_PATH];
@@ -50,6 +55,25 @@ namespace {
         }
 
         return {};
+    }
+
+    void OpenSettings() {
+        HANDLE mapping = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, sizeof(DlssSettings), SettingsMappingName);
+        bool existed = GetLastError() == ERROR_ALREADY_EXISTS;
+
+        GSettingsMapping.reset(mapping);
+
+        if (!GSettingsMapping) {
+            spdlog::error("couldnt make the settings shared memory (error {})", GetLastError());
+            return;
+        }
+
+        GSettings.reset(static_cast<DlssSettings*>(MapViewOfFile(GSettingsMapping.get(), FILE_MAP_WRITE, 0, 0, sizeof(DlssSettings))));
+
+        // a mod thats still loaded in ARK keeps this alive between launchers, so keep what its using
+        if (GSettings && !existed) {
+            *GSettings = {};
+        }
     }
 
     void AppendLogLine(const char* utf8, size_t bytes) {
@@ -146,6 +170,8 @@ namespace {
 
                 UseLauncherLog("launcher");
                 spdlog::info("DLSSforASE {} by AstroVal0 :D", DLSSFORASE_VERSION);
+
+                OpenSettings();
 
                 SetTimer(window, StatusTimer, 1000, nullptr);
                 RefreshStatus();
