@@ -12,6 +12,8 @@ namespace rva {
     constexpr uintptr_t GDynamicRHI = 0x04B8D268;
     constexpr uintptr_t PostProcessingProcess = 0x039A9B20;
     constexpr uintptr_t GSceneRenderTargets = 0x04BDAD90;
+    // TConsoleVariableData<float>* of r.ScreenPercentage, [0] is the game thread copy and [1] the render thread one
+    constexpr uintptr_t CVarScreenPercentageData = 0x04B9FD58;
 }
 
 template <typename T> T* AtRva(uintptr_t rva) {

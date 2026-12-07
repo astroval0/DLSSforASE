@@ -26,6 +26,51 @@ namespace {
     bool GToggledOff = false;
     bool GToggleHeld = false;
 
+    // render res as a percent of the output, same ratios nvidia uses for each mode
+    float ModeScreenPercentage(DlssMode mode) {
+        switch (mode) {
+            case DlssMode::Quality:
+                return 66.7f;
+            case DlssMode::Balanced:
+                return 58.0f;
+            case DlssMode::Performance:
+                return 50.0f;
+            case DlssMode::UltraPerformance:
+                return 33.3f;
+            default:
+                return 0.0f;
+        }
+    }
+
+    float GUserPercentage[2] = {};
+    bool GUserPercentageSaved = false;
+
+    // the upscale modes take over r.ScreenPercentage, everything else gets the users resolution scale back
+    void ApplyScreenPercentage(DlssMode mode) {
+        float* percentage = *AtRva<float*>(rva::CVarScreenPercentageData);
+
+        if (!percentage) {
+            return;
+        }
+
+        float wanted = ModeScreenPercentage(mode);
+
+        if (wanted > 0.0f) {
+            if (!GUserPercentageSaved) {
+                GUserPercentage[0] = percentage[0];
+                GUserPercentage[1] = percentage[1];
+                GUserPercentageSaved = true;
+            }
+
+            percentage[0] = wanted;
+            percentage[1] = wanted;
+        } else if (GUserPercentageSaved) {
+            percentage[0] = GUserPercentage[0];
+            percentage[1] = GUserPercentage[1];
+            GUserPercentageSaved = false;
+        }
+    }
+
     // Insert flips dlss off and on in game so you can compare, only while ARK has focus
     void PollToggleKey() {
         DWORD pid = 0;
@@ -58,6 +103,8 @@ namespace {
             spdlog::info("dlss mode {}", DlssModeName(GSettings.Mode));
             GLoggedMode = GSettings.Mode;
         }
+
+        ApplyScreenPercentage(GSettings.Mode);
 
         bool dlss = GSettings.Mode != DlssMode::Off;
         int numViews = std::min(Field<int>(renderer, offset::SceneRenderer_Views + 8), 4);

@@ -10,6 +10,10 @@ constexpr wchar_t SettingsMappingName[] = L"Local\\DLSSforASESettings";
 enum class DlssMode : int32_t {
     Off,
     Dlaa,
+    Quality,
+    Balanced,
+    Performance,
+    UltraPerformance,
 };
 
 struct DlssSettings {
@@ -22,6 +26,14 @@ constexpr const char* DlssModeName(DlssMode mode) {
             return "off";
         case DlssMode::Dlaa:
             return "DLAA";
+        case DlssMode::Quality:
+            return "Quality";
+        case DlssMode::Balanced:
+            return "Balanced";
+        case DlssMode::Performance:
+            return "Performance";
+        case DlssMode::UltraPerformance:
+            return "Ultra Performance";
     }
 
     return "?";
