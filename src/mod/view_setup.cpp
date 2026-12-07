@@ -23,6 +23,23 @@ namespace {
     DlssSettings GSettings;
     std::optional<DlssMode> GLoggedMode;
 
+    bool GToggledOff = false;
+    bool GToggleHeld = false;
+
+    // Insert flips dlss off and on in game so you can compare, only while ARK has focus
+    void PollToggleKey() {
+        DWORD pid = 0;
+        GetWindowThreadProcessId(GetForegroundWindow(), &pid);
+
+        bool held = pid == GetCurrentProcessId() && (GetAsyncKeyState(VK_INSERT) & 0x8000) != 0;
+
+        if (held && !GToggleHeld) {
+            GToggledOff = !GToggledOff;
+        }
+
+        GToggleHeld = held;
+    }
+
     FViewInfo* ViewAt(FSceneRenderer* renderer, int index) {
         uint8_t* views = Field<uint8_t*>(renderer, offset::SceneRenderer_Views);
 
@@ -31,8 +48,9 @@ namespace {
 
     void ViewSetupDetour(FSceneRenderer* renderer, FRHICommandListImmediate& cmdList) {
         GSettings = ReadLauncherSettings();
+        PollToggleKey();
 
-        if (HasDlssPassFailed()) {
+        if (GToggledOff || HasDlssPassFailed()) {
             GSettings.Mode = DlssMode::Off;
         }
 
