@@ -21,6 +21,9 @@ struct DlssSettings {
 
     // NVSDK_NGX_DLSS_Hint_Render_Preset value, 0 lets ngx pick
     int32_t Preset = 0;
+
+    // probe and jitter lines every 600 frames plus ngxs own log
+    int32_t DebugLog = 0;
 };
 
 constexpr const char* DlssModeName(DlssMode mode) {

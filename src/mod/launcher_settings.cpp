@@ -38,6 +38,7 @@ DlssSettings ReadLauncherSettings() {
     if (GShared) {
         settings.Mode = GShared->Mode;
         settings.Preset = GShared->Preset;
+        settings.DebugLog = GShared->DebugLog;
     }
 
     return settings;

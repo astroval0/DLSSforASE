@@ -141,7 +141,7 @@ namespace {
             inputs.Reset = ShouldResetHistory(view);
             inputs.ClipToPrevClip = MakeClipToPrevClip(view, jitter, inputs.Reset);
             inputs.Preset = FrameSettings().Preset;
-            inputs.Probe = ++GFrames % 600 == 0;
+            inputs.Probe = ++GFrames % 600 == 0 && FrameSettings().DebugLog;
 
             // only log the first frame so a stuck camera cut cant spam the launcher
             if (inputs.Reset && !GLastReset) {

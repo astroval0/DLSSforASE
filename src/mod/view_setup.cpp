@@ -23,6 +23,7 @@ namespace {
 
     DlssSettings GSettings;
     std::optional<DlssMode> GLoggedMode;
+    int32_t GLoggedDebug = 0;
 
     bool GToggledOff = false;
     bool GToggleHeld = false;
@@ -130,6 +131,12 @@ namespace {
             GLoggedMode = GSettings.Mode;
         }
 
+        if (GSettings.DebugLog != GLoggedDebug) {
+            spdlog::set_level(GSettings.DebugLog ? spdlog::level::debug : spdlog::level::info);
+            spdlog::info("debug log {}", GSettings.DebugLog ? "on" : "off");
+            GLoggedDebug = GSettings.DebugLog;
+        }
+
         ApplyScreenPercentage(GSettings.Mode);
 
         bool dlss = GSettings.Mode != DlssMode::Off;
@@ -166,7 +173,7 @@ namespace {
 
         GViewSetupOriginal(renderer, cmdList);
 
-        bool logFrame = ++GFrames % 600 < 8;
+        bool logFrame = ++GFrames % 600 < 8 && GSettings.DebugLog;
 
         for (ViewJitter& jitter : GJitter) {
             jitter = {};

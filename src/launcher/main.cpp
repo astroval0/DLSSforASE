@@ -22,6 +22,7 @@ namespace {
     constexpr int IdInject = 102;
     constexpr int IdMode = 103;
     constexpr int IdPreset = 104;
+    constexpr int IdDebugLog = 105;
 
     constexpr UINT_PTR StatusTimer = 1;
 
@@ -34,6 +35,7 @@ namespace {
     HWND GInjectButton = nullptr;
     HWND GModeBox = nullptr;
     HWND GPresetBox = nullptr;
+    HWND GDebugBox = nullptr;
 
     // same order as DlssMode
     constexpr const wchar_t* ModeLabels[] = {L"Off", L"DLAA", L"Quality", L"Balanced", L"Performance", L"Ultra Performance"};
@@ -197,6 +199,8 @@ namespace {
                     SendMessageW(GPresetBox, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(preset.Label));
                 }
 
+                GDebugBox = AddControl(window, L"BUTTON", L"Debug log", BS_AUTOCHECKBOX, 346, 270, 90, 20, IdDebugLog);
+
                 UseLauncherLog("launcher");
                 spdlog::info("DLSSforASE {} by AstroVal0 :D", DLSSFORASE_VERSION);
 
@@ -210,9 +214,12 @@ namespace {
                             SendMessageW(GPresetBox, CB_SETCURSEL, i, 0);
                         }
                     }
+
+                    SendMessageW(GDebugBox, BM_SETCHECK, GSettings->DebugLog ? BST_CHECKED : BST_UNCHECKED, 0);
                 } else {
                     EnableWindow(GModeBox, FALSE);
                     EnableWindow(GPresetBox, FALSE);
+                    EnableWindow(GDebugBox, FALSE);
                 }
 
                 SetTimer(window, StatusTimer, 1000, nullptr);
@@ -244,6 +251,8 @@ namespace {
                     if (index >= 0 && index < static_cast<LRESULT>(std::size(Presets))) {
                         GSettings->Preset = Presets[index].Value;
                     }
+                } else if (LOWORD(wParam) == IdDebugLog && GSettings) {
+                    GSettings->DebugLog = SendMessageW(GDebugBox, BM_GETCHECK, 0, 0) == BST_CHECKED;
                 }
 
                 return 0;
