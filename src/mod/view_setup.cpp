@@ -2,6 +2,7 @@
 // Copyright (c) 2026 AstroVal0. Licensed under Apache-2.0, see LICENSE and NOTICE.
 
 #include <algorithm>
+#include <cmath>
 #include <optional>
 #include <spdlog/spdlog.h>
 
@@ -71,6 +72,31 @@ namespace {
         }
     }
 
+    int GEngineSamples[2] = {-1, -1};
+    int GLoggedPhases = 0;
+
+    // 0 puts the engines own sample count back
+    void ApplyJitterPhases(int phases) {
+        int* samples = *AtRva<int*>(rva::CVarTemporalAASamplesData);
+
+        if (!samples) {
+            return;
+        }
+
+        if (GEngineSamples[0] < 0) {
+            GEngineSamples[0] = samples[0];
+            GEngineSamples[1] = samples[1];
+        }
+
+        samples[0] = phases > 0 ? phases : GEngineSamples[0];
+        samples[1] = phases > 0 ? phases : GEngineSamples[1];
+
+        if (phases != GLoggedPhases) {
+            spdlog::info("jitter phases {}", samples[1]);
+            GLoggedPhases = phases;
+        }
+    }
+
     // Insert flips dlss off and on in game so you can compare, only while ARK has focus
     void PollToggleKey() {
         DWORD pid = 0;
@@ -109,6 +135,7 @@ namespace {
         bool dlss = GSettings.Mode != DlssMode::Off;
         int numViews = std::min(Field<int>(renderer, offset::SceneRenderer_Views + 8), 4);
         float before[4][2] = {};
+        int phases = 0;
 
         for (int i = 0; i < numViews; ++i) {
             FViewInfo* view = ViewAt(renderer, i);
@@ -123,8 +150,19 @@ namespace {
 
                 // the velocity pass skips movers smaller than this on screen, dlss needs all of them
                 Field<float>(view, offset::View_MotionBlurPerObjectSize) = 0.0f;
+
+                const FIntRect& rect = Field<FIntRect>(view, offset::View_ViewRect);
+                const FIntRect& unscaled = Field<FIntRect>(view, offset::View_UnscaledViewRect);
+
+                // dlss wants 8 * (output / render)^2 jitter phases when upscaling, so every output pixel still sees 8 samples
+                if (rect.Width() > 0 && rect.Width() < unscaled.Width()) {
+                    float ratio = static_cast<float>(unscaled.Width()) / rect.Width();
+                    phases = std::clamp(static_cast<int>(std::ceil(8.0f * ratio * ratio - 0.01f)), 8, 255);
+                }
             }
         }
+
+        ApplyJitterPhases(phases);
 
         GViewSetupOriginal(renderer, cmdList);
 
