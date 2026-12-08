@@ -140,6 +140,7 @@ namespace {
             inputs.JitterY = jitter ? -jitter->NdcY * rect.Height() * 0.5f : 0.0f;
             inputs.Reset = ShouldResetHistory(view);
             inputs.ClipToPrevClip = MakeClipToPrevClip(view, jitter, inputs.Reset);
+            inputs.Preset = FrameSettings().Preset;
             inputs.Probe = ++GFrames % 600 == 0;
 
             // only log the first frame so a stuck camera cut cant spam the launcher

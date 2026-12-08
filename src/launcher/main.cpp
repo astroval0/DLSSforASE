@@ -21,6 +21,7 @@ namespace {
     constexpr int IdLaunch = 101;
     constexpr int IdInject = 102;
     constexpr int IdMode = 103;
+    constexpr int IdPreset = 104;
 
     constexpr UINT_PTR StatusTimer = 1;
 
@@ -32,9 +33,18 @@ namespace {
     HWND GLaunchButton = nullptr;
     HWND GInjectButton = nullptr;
     HWND GModeBox = nullptr;
+    HWND GPresetBox = nullptr;
 
     // same order as DlssMode
     constexpr const wchar_t* ModeLabels[] = {L"Off", L"DLAA", L"Quality", L"Balanced", L"Performance", L"Ultra Performance"};
+
+    struct PresetChoice {
+        const wchar_t* Label;
+        int32_t Value;
+    };
+
+    // the ngx render presets that still do something, the rest are deprecated or reserved
+    constexpr PresetChoice Presets[] = {{L"Default", 0}, {L"J", 10}, {L"K", 11}, {L"L", 12}, {L"M", 13}};
 
     wil::unique_handle GSettingsMapping;
     wil::unique_mapview_ptr<DlssSettings> GSettings;
@@ -174,10 +184,17 @@ namespace {
                 GInjectButton = AddControl(window, L"BUTTON", L"Inject", BS_PUSHBUTTON, 226, 224, 100, 32, IdInject);
 
                 AddControl(window, L"STATIC", L"DLSS", SS_LEFT, 16, 272, 36, 20, 0);
-                GModeBox = AddControl(window, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL, 56, 268, 160, 200, IdMode);
+                GModeBox = AddControl(window, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL, 56, 268, 140, 200, IdMode);
 
                 for (const wchar_t* label : ModeLabels) {
                     SendMessageW(GModeBox, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label));
+                }
+
+                AddControl(window, L"STATIC", L"Preset", SS_LEFT, 206, 272, 44, 20, 0);
+                GPresetBox = AddControl(window, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL, 252, 268, 80, 200, IdPreset);
+
+                for (const PresetChoice& preset : Presets) {
+                    SendMessageW(GPresetBox, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(preset.Label));
                 }
 
                 UseLauncherLog("launcher");
@@ -187,8 +204,15 @@ namespace {
 
                 if (GSettings) {
                     SendMessageW(GModeBox, CB_SETCURSEL, static_cast<WPARAM>(GSettings->Mode), 0);
+
+                    for (size_t i = 0; i < std::size(Presets); ++i) {
+                        if (Presets[i].Value == GSettings->Preset) {
+                            SendMessageW(GPresetBox, CB_SETCURSEL, i, 0);
+                        }
+                    }
                 } else {
                     EnableWindow(GModeBox, FALSE);
+                    EnableWindow(GPresetBox, FALSE);
                 }
 
                 SetTimer(window, StatusTimer, 1000, nullptr);
@@ -214,6 +238,12 @@ namespace {
                     OnInject(window);
                 } else if (LOWORD(wParam) == IdMode && HIWORD(wParam) == CBN_SELCHANGE && GSettings) {
                     GSettings->Mode = static_cast<DlssMode>(SendMessageW(GModeBox, CB_GETCURSEL, 0, 0));
+                } else if (LOWORD(wParam) == IdPreset && HIWORD(wParam) == CBN_SELCHANGE && GSettings) {
+                    LRESULT index = SendMessageW(GPresetBox, CB_GETCURSEL, 0, 0);
+
+                    if (index >= 0 && index < static_cast<LRESULT>(std::size(Presets))) {
+                        GSettings->Preset = Presets[index].Value;
+                    }
                 }
 
                 return 0;

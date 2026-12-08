@@ -31,6 +31,7 @@ struct DlssPassInputs {
     FIntRect OutputRect = {};
 
     DlssMode Mode = DlssMode::Dlaa;
+    int Preset = 0;
     bool Hdr = true;
 };
 

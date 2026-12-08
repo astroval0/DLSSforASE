@@ -364,6 +364,7 @@ void RunDlssPass(const DlssPassInputs &inputs) {
     feature.OutputWidth = inputs.OutputRect.Width();
     feature.OutputHeight = inputs.OutputRect.Height();
     feature.Mode = inputs.Mode;
+    feature.Preset = inputs.Preset;
     feature.Hdr = inputs.Hdr;
 
     wil::com_ptr<ID3DDeviceContextState> engineState;

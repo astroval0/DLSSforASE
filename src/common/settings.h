@@ -18,6 +18,9 @@ enum class DlssMode : int32_t {
 
 struct DlssSettings {
     DlssMode Mode = DlssMode::Dlaa;
+
+    // NVSDK_NGX_DLSS_Hint_Render_Preset value, 0 lets ngx pick
+    int32_t Preset = 0;
 };
 
 constexpr const char* DlssModeName(DlssMode mode) {

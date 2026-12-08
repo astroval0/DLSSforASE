@@ -14,6 +14,7 @@ struct DlssFeatureDesc {
     int OutputHeight = 0;
 
     DlssMode Mode = DlssMode::Dlaa;
+    int Preset = 0;
 
     // false when dlss runs on the tonemapped image in the upscale pass
     bool Hdr = true;

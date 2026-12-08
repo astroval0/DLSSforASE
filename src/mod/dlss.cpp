@@ -5,6 +5,7 @@
 
 #include <filesystem>
 #include <optional>
+#include <string>
 #include <nvsdk_ngx.h>
 #include<nvsdk_ngx_helpers_d3d.h>
 #include <spdlog/spdlog.h>
@@ -117,6 +118,12 @@ bool VerifyDlssFeature(ID3D11DeviceContext *context, const DlssFeatureDesc& desc
         create.InFeatureCreateFlags |= NVSDK_NGX_DLSS_Feature_Flags_IsHDR | NVSDK_NGX_DLSS_Feature_Flags_AutoExposure;
     }
 
+    // ngx only reads the hint for the quality the feature gets made with
+    for (const char* hint : {NVSDK_NGX_Parameter_DLSS_Hint_Render_Preset_DLAA, NVSDK_NGX_Parameter_DLSS_Hint_Render_Preset_Quality, NVSDK_NGX_Parameter_DLSS_Hint_Render_Preset_Balanced,
+                             NVSDK_NGX_Parameter_DLSS_Hint_Render_Preset_Performance, NVSDK_NGX_Parameter_DLSS_Hint_Render_Preset_UltraPerformance, NVSDK_NGX_Parameter_DLSS_Hint_Render_Preset_UltraQuality}) {
+        NVSDK_NGX_Parameter_SetUI(GParameters, hint, static_cast<unsigned int>(desc.Preset));
+    }
+
     NVSDK_NGX_Result result = NGX_D3D11_CREATE_DLSS_EXT(context, &GFeature, GParameters, &create);
 
     if (NVSDK_NGX_FAILED(result)) {
@@ -127,7 +134,9 @@ bool VerifyDlssFeature(ID3D11DeviceContext *context, const DlssFeatureDesc& desc
         return false;
     }
 
-    spdlog::info("dlss: feature created {}x{} -> {}x{} {}{}", desc.RenderWidth, desc.RenderHeight, desc.OutputWidth, desc.OutputHeight, DlssModeName(desc.Mode), desc.Hdr ? " hdr" : "");
+    std::string preset = desc.Preset ? std::string(1, static_cast<char>('A' + desc.Preset - 1)) : "default";
+
+    spdlog::info("dlss: feature created {}x{} -> {}x{} {}{} preset {}", desc.RenderWidth, desc.RenderHeight, desc.OutputWidth, desc.OutputHeight, DlssModeName(desc.Mode), desc.Hdr ? " hdr" : "", preset);
 
     return true;
 }
