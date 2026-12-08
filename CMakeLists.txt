@@ -4,7 +4,7 @@ set(CMAKE_TOOLCHAIN_FILE $ENV{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake)
 
 set(VCPKG_TARGET_TRIPLET x64-windows-static)
 
-project(DLSSforASE VERSION 0.2.0 LANGUAGES CXX)
+project(DLSSforASE VERSION 0.3.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 
