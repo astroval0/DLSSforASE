@@ -8,6 +8,7 @@
 #include <wil/com.h>
 
 #include "engine_types.h"
+#include "settings.h"
 
 struct DlssPassInputs {
     wil::com_ptr<ID3D11ShaderResourceView> Depth;
@@ -24,6 +25,13 @@ struct DlssPassInputs {
     bool Probe = false;
 
     wil::com_ptr<ID3D11Resource> Color;
+
+    // where the dlss output goes, scene color itself for DLAA or the upscale pass target
+    wil::com_ptr<ID3D11Resource> Output;
+    FIntRect OutputRect = {};
+
+    DlssMode Mode = DlssMode::Dlaa;
+    bool Hdr = true;
 };
 
 // RHI thread onlyy

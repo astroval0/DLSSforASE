@@ -34,7 +34,7 @@ namespace {
     HWND GModeBox = nullptr;
 
     // same order as DlssMode
-    constexpr const wchar_t* ModeLabels[] = {L"Off", L"DLAA"};
+    constexpr const wchar_t* ModeLabels[] = {L"Off", L"DLAA", L"Quality", L"Balanced", L"Performance", L"Ultra Performance"};
 
     wil::unique_handle GSettingsMapping;
     wil::unique_mapview_ptr<DlssSettings> GSettings;

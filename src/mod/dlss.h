@@ -5,6 +5,21 @@
 
 #include <d3d11.h>
 #include "engine_types.h"
+#include "settings.h"
+
+struct DlssFeatureDesc {
+    int RenderWidth = 0;
+    int RenderHeight = 0;
+    int OutputWidth = 0;
+    int OutputHeight = 0;
+
+    DlssMode Mode = DlssMode::Dlaa;
+
+    // false when dlss runs on the tonemapped image in the upscale pass
+    bool Hdr = true;
+
+    bool operator==(const DlssFeatureDesc&) const = default;
+};
 
 struct DlssEvaluateInputs {
     ID3D11Resource* Color = nullptr;
@@ -21,5 +36,5 @@ struct DlssEvaluateInputs {
 };
 
 bool InitDlss(ID3D11Device* device);
-bool VerifyDlssFeature(ID3D11DeviceContext* context, int width, int height);
+bool VerifyDlssFeature(ID3D11DeviceContext* context, const DlssFeatureDesc& desc);
 bool EvaluateDlss(ID3D11DeviceContext* context, const DlssEvaluateInputs& inputs);

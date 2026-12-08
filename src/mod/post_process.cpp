@@ -2,6 +2,7 @@
 // Copyright (c) 2026 AstroVal0. Licensed under Apache-2.0, see LICENSE and NOTICE.
 
 #include <DirectXMath.h>
+#include <optional>
 #include <spdlog/spdlog.h>
 
 #include "dlss_pass.h"
@@ -15,10 +16,21 @@
 namespace {
     //the last parameter is a TRefCountPtr<IPooledRenderTarget>& (which is just a ptr :p)
     using PostProcessFn = void(FPostProcessing* postProcessing, FRHICommandListImmediate& cmdList, FViewInfo& view, IPooledRenderTarget*& velocity);
+    using UpscaleProcessFn = void(void* pass, void* context);
+    using GetOutputFn = void*(void* pass, int outputId);
 
     PostProcessFn* GPostProcessOriginal = nullptr;
+    UpscaleProcessFn* GUpscaleOriginal = nullptr;
     uint32_t GFrames = 0;
     bool GLastReset = false;
+
+    // made at the start of post for an upscaled view, the upscale pass finishes it later in the same frame
+    std::optional<DlssPassInputs> GPendingUpscale;
+    const FViewInfo* GPendingView = nullptr;
+
+    // if the last frame really handed dlss something to resolve
+    bool GDlssQueued = false;
+    bool GLoggedUpscale = false;
 
     struct LastCamera {
         bool Valid = false;
@@ -82,18 +94,45 @@ namespace {
         GLastCamera.JitterNdcY = jitter ? jitter->NdcY : 0.0f;
     }
 
+    IPooledRenderTarget* PassInput(void* pass, int index) {
+        const uint8_t* ref = static_cast<uint8_t*>(pass) + offset::Pass_PassInputs + index * offset::OutputRef_Size;
+        void* source = Field<void*>(ref, offset::OutputRef_Source);
+
+        if (!source) {
+            return nullptr;
+        }
+
+        // the source pass can have any number of inputs so its outputs move around, we have to ask it
+        auto getOutput = reinterpret_cast<GetOutputFn*>((*static_cast<void***>(source))[offset::PassVtable_GetOutput]);
+        void* output = getOutput(source, Field<int>(ref, offset::OutputRef_PassOutputId));
+
+        return output ? Field<IPooledRenderTarget*>(output, offset::CompositeOutput_PooledRenderTarget) : nullptr;
+    }
+
+    IPooledRenderTarget* PassOutput(void* pass) {
+        return Field<IPooledRenderTarget*>(static_cast<uint8_t*>(pass) + offset::Pass_PassOutputs, offset::CompositeOutput_PooledRenderTarget);
+    }
+
     void PostProcessDetour(FPostProcessing* postProcessing, FRHICommandListImmediate& cmdList, FViewInfo& view, IPooledRenderTarget*& velocity) {
         if (IsMainView(&view) && FrameSettings().Mode == DlssMode::Off) {
             // dlss history is old once it skipped frames, so the next dlss frame starts with a reset
             GLastCamera.Valid = false;
+            GDlssQueued = false;
+            GPendingUpscale.reset();
         } else if (IsMainView(&view)) {
             SceneTargets targets = FindSceneTargets();
             const FIntRect& rect = Field<FIntRect>(&view, offset::View_ViewRect);
+            const FIntRect& unscaled = Field<FIntRect>(&view, offset::View_UnscaledViewRect);
             const ViewJitter* jitter = FindJitter(&view);
+
+            // the upscale pass never picked up the last frame
+            if (GPendingUpscale) {
+                GDlssQueued = false;
+                GPendingUpscale.reset();
+            }
 
             DlssPassInputs inputs;
 
-            inputs.Color = NativeResource(targets.Color);
             inputs.Depth = NativeSRV(targets.Depth);
             inputs.Velocity = NativeSRV(velocity);
             inputs.Rect = rect;
@@ -112,21 +151,40 @@ namespace {
 
             RememberCamera(view, jitter);
 
-            if (inputs.Color && inputs.Depth) {
-                LoadRhiWork(&cmdList, [inputs] { RunDlssPass(inputs); });
+            if (rect.Width() != unscaled.Width() || rect.Height() != unscaled.Height()) {
+                inputs.OutputRect = unscaled;
+                inputs.Hdr = false;
 
-                // the forced TemporalAA just turns into fxaa in post, only drop it while dlss is really doing the aa
-                if (IsDlssPassWorking()) {
-                    Field<uint8_t>(&view, offset::View_AntiAliasingMethod) = AAM_None;
+                // the users own resolution scale can upscale in DLAA mode too, ngx wants an upscale quality for that
+                inputs.Mode = FrameSettings().Mode == DlssMode::Dlaa ? DlssMode::Quality : FrameSettings().Mode;
+
+                if (inputs.Depth) {
+                    GPendingUpscale = inputs;
+                    GPendingView = &view;
+                } else {
+                    GDlssQueued = false;
                 }
+            } else {
+                inputs.Color = NativeResource(targets.Color);
+                inputs.Output = inputs.Color;
+                inputs.OutputRect = rect;
+
+                GDlssQueued = inputs.Color && inputs.Depth;
+
+                if (GDlssQueued) {
+                    LoadRhiWork(&cmdList, [inputs] { RunDlssPass(inputs); });
+                }
+            }
+
+            // the forced TemporalAA just turns into fxaa in post, only drop it while dlss is really doing the aa
+            if (IsDlssPassWorking() && GDlssQueued) {
+                Field<uint8_t>(&view, offset::View_AntiAliasingMethod) = AAM_None;
             }
 
             if (inputs.Probe) {
                 D3D11_TEXTURE2D_DESC color = DescribeTexture(NativeResource(targets.Color));
                 D3D11_TEXTURE2D_DESC depth = DescribeTexture(NativeResource(targets.Depth));
                 D3D11_TEXTURE2D_DESC motion = DescribeTexture(NativeResource(velocity));
-
-                const FIntRect& unscaled = Field<FIntRect>(&view, offset::View_UnscaledViewRect);
 
                 spdlog::info("post f{} rect {}x{} unscaled {}x{} aa={} | color {} {}x{} fmt {} | depth {} fmt {} | velocity {} {}x{} fmt {} | jitter px=({:.3f},{:.3f})",
                     GFrames, rect.Width(), rect.Height(), unscaled.Width(), unscaled.Height(), Field<uint8_t>(&view, offset::View_AntiAliasingMethod), static_cast<void*>(targets.Color),
@@ -138,8 +196,42 @@ namespace {
 
         GPostProcessOriginal(postProcessing, cmdList, view, velocity);
     }
+
+    void UpscaleDetour(void* pass, void* context) {
+        GUpscaleOriginal(pass, context);
+
+        const FViewInfo* view = Field<const FViewInfo*>(context, offset::PassContext_View);
+
+        if (!GPendingUpscale || view != GPendingView) {
+            return;
+        }
+
+        DlssPassInputs inputs = *GPendingUpscale;
+        GPendingUpscale.reset();
+
+        inputs.Color = NativeResource(PassInput(pass, 0));
+        inputs.Output = NativeResource(PassOutput(pass));
+
+        if (!GLoggedUpscale) {
+            D3D11_TEXTURE2D_DESC color = DescribeTexture(inputs.Color.get());
+            D3D11_TEXTURE2D_DESC output = DescribeTexture(inputs.Output.get());
+
+            spdlog::info("upscale pass: {}x{} fmt {} -> {}x{} fmt {}", color.Width, color.Height, static_cast<int>(color.Format), output.Width, output.Height, static_cast<int>(output.Format));
+            GLoggedUpscale = true;
+        }
+
+        GDlssQueued = inputs.Color && inputs.Output;
+
+        if (GDlssQueued) {
+            LoadRhiWork(Field<void*>(context, offset::PassContext_RHICmdList), [inputs] { RunDlssPass(inputs); });
+        }
+    }
 }
 
 bool HookPostProcess() {
     return CreateHook("FPostProcessing::Process", rva::PostProcessingProcess, &PostProcessDetour, &GPostProcessOriginal);
+}
+
+bool HookUpscale() {
+    return CreateHook("FRCPassPostProcessUpscale::Process", rva::UpscaleProcess, &UpscaleDetour, &GUpscaleOriginal);
 }

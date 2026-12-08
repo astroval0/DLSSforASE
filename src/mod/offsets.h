@@ -11,6 +11,7 @@ namespace rva {
     constexpr uintptr_t PreVisibilityFrameSetup = 0x039186A0;
     constexpr uintptr_t GDynamicRHI = 0x04B8D268;
     constexpr uintptr_t PostProcessingProcess = 0x039A9B20;
+    constexpr uintptr_t UpscaleProcess = 0x039DE870;
     constexpr uintptr_t GSceneRenderTargets = 0x04BDAD90;
     // TConsoleVariableData<float>* of r.ScreenPercentage, [0] is the game thread copy and [1] the render thread one
     constexpr uintptr_t CVarScreenPercentageData = 0x04B9FD58;
@@ -57,6 +58,19 @@ namespace offset {
     // FPooledRenderTarget
     constexpr size_t PooledRT_TargetableTexture = 0x08;
     constexpr size_t PooledRT_ShaderResourceTexture = 0x10;
+    // FRenderingCompositePassContext
+    constexpr size_t PassContext_View = 0x00;
+    constexpr size_t PassContext_RHICmdList = 0x30;
+    // TRenderingCompositePassBase<2,1>, PassInputs is FRenderingCompositeOutputRef[2]
+    constexpr size_t Pass_PassInputs = 0x10;
+    constexpr size_t Pass_PassOutputs = 0x30;
+    constexpr size_t OutputRef_Size = 0x10;
+    constexpr size_t OutputRef_Source = 0x00;
+    constexpr size_t OutputRef_PassOutputId = 0x08;
+    // FRenderingCompositeOutput
+    constexpr size_t CompositeOutput_PooledRenderTarget = 0x48;
+    // vtable slot of FRenderingCompositePass::GetOutput
+    constexpr size_t PassVtable_GetOutput = 6;
     //TD3D11Texture2D; FD3D11TextureBase startz at +0x70
     constexpr size_t D3D11Texture_Resource = 0xA8;
     constexpr size_t D3D11Texture_ShaderResourceView = 0xB0;

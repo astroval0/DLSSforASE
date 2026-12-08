@@ -44,6 +44,7 @@ namespace {
         wil::com_ptr<ID3D11UnorderedAccessView> MotionUAV;
         wil::com_ptr<ID3D11Texture2D> DepthCopy;
         wil::com_ptr<ID3D11UnorderedAccessView> DepthCopyUAV;
+        D3D11_TEXTURE2D_DESC MotionDesc = {};
         wil::com_ptr<ID3D11Texture2D> Output;
         wil::com_ptr<ID3D11ShaderResourceView> OutputSRV;
         D3D11_TEXTURE2D_DESC OutputDesc = {};
@@ -51,7 +52,7 @@ namespace {
         wil::com_ptr<ID3D11Texture2D> OutputProbe;
         wil::com_ptr<ID3D11Texture2D> MotionProbe;
 
-        // just a ptr to check if scene color changed, ColorRTV keeps the texture alive
+        // just a ptr to check if the target changed, ColorRTV keeps the texture alive
         ID3D11Resource* ColorTarget = nullptr;
         wil::com_ptr<ID3D11RenderTargetView> ColorRTV;
     };
@@ -140,11 +141,13 @@ bool InitPass() {
     return true;
 }
 
-bool VerifyDlssTextures(const FIntRect& rect) {
+bool VerifyDlssTextures(const FIntRect& rect, const FIntRect& outputRect) {
     UINT width = rect.Width();
     UINT height = rect.Height();
+    UINT outputWidth = outputRect.Width();
+    UINT outputHeight = outputRect.Height();
 
-    if (GPass.Output && width == GPass.OutputDesc.Width && height == GPass.OutputDesc.Height) {
+    if (GPass.Output && width == GPass.MotionDesc.Width && height == GPass.MotionDesc.Height && outputWidth == GPass.OutputDesc.Width && outputHeight == GPass.OutputDesc.Height) {
         return true;
     }
 
@@ -179,15 +182,19 @@ bool VerifyDlssTextures(const FIntRect& rect) {
         return false;
     }
 
+    GPass.MotionDesc = desc;
+
+    desc.Width = outputWidth;
+    desc.Height = outputHeight;
     desc.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
 
     if (FAILED(GPass.Device->CreateTexture2D(&desc, nullptr, GPass.Output.put())) || FAILED(GPass.Device->CreateShaderResourceView(GPass.Output.get(), nullptr, GPass.OutputSRV.put()))) {
-        spdlog::error("dlss pass: output texture {}x{} failed", width, height);
+        spdlog::error("dlss pass: output texture {}x{} failed", outputWidth, outputHeight);
         return false;
     }
 
     GPass.OutputDesc = desc;
-    spdlog::info("dlss pass: motion, depth copy and output {}x{}", width, height);
+    spdlog::info("dlss pass: motion and depth copy {}x{}, output {}x{}", width, height, outputWidth, outputHeight);
 
     return true;
 }
@@ -283,6 +290,24 @@ void ProbeOutput(ID3D11Resource* color, const FIntRect& rect) {
     }
 }
 
+// the upscale target can be typeless, the rtv needs a real format
+DXGI_FORMAT TypedFormat(DXGI_FORMAT format) {
+    switch (format) {
+        case DXGI_FORMAT_R16G16B16A16_TYPELESS:
+            return DXGI_FORMAT_R16G16B16A16_FLOAT;
+        case DXGI_FORMAT_R8G8B8A8_TYPELESS:
+            return DXGI_FORMAT_R8G8B8A8_UNORM;
+        case DXGI_FORMAT_B8G8R8A8_TYPELESS:
+            return DXGI_FORMAT_B8G8R8A8_UNORM;
+        case DXGI_FORMAT_R10G10B10A2_TYPELESS:
+            return DXGI_FORMAT_R10G10B10A2_UNORM;
+        case DXGI_FORMAT_R32G32B32A32_TYPELESS:
+            return DXGI_FORMAT_R32G32B32A32_FLOAT;
+        default:
+            return format;
+    }
+}
+
 bool VerifyColorTarget(ID3D11Resource* color) {
     if (color == GPass.ColorTarget) {
         return GPass.ColorRTV != nullptr;
@@ -291,15 +316,18 @@ bool VerifyColorTarget(ID3D11Resource* color) {
     GPass.ColorTarget = color;
     GPass.ColorRTV.reset();
 
-    if (FAILED(GPass.Device->CreateRenderTargetView(color, nullptr, GPass.ColorRTV.put()))) {
-        spdlog::error("dlss pass: scene color RTV failed, fmt {}", static_cast<int>(DescribeTexture(color).Format));
+    DXGI_FORMAT format = DescribeTexture(color).Format;
+    CD3D11_RENDER_TARGET_VIEW_DESC view(D3D11_RTV_DIMENSION_TEXTURE2D, TypedFormat(format));
+
+    if (FAILED(GPass.Device->CreateRenderTargetView(color, &view, GPass.ColorRTV.put()))) {
+        spdlog::error("dlss pass: target RTV failed, fmt {}", static_cast<int>(format));
         return false;
     }
 
     return true;
 }
 
-void WriteSceneColor(const FIntRect& rect) {
+void WriteDlssOutput(const FIntRect& rect) {
     ID3D11RenderTargetView* rtv = GPass.ColorRTV.get();
     ID3D11ShaderResourceView* srv = GPass.OutputSRV.get();
 
@@ -322,17 +350,26 @@ void RunDlssPass(const DlssPassInputs &inputs) {
         GFailed = !GPass.Ready;
     }
 
-    if (!GPass.Ready || !inputs.Color || !inputs.Depth) {
+    if (!GPass.Ready || !inputs.Color || !inputs.Depth || !inputs.Output) {
         GWorking = false;
         return;
     }
 
     bool working = false;
 
+    DlssFeatureDesc feature;
+
+    feature.RenderWidth = inputs.Rect.Width();
+    feature.RenderHeight = inputs.Rect.Height();
+    feature.OutputWidth = inputs.OutputRect.Width();
+    feature.OutputHeight = inputs.OutputRect.Height();
+    feature.Mode = inputs.Mode;
+    feature.Hdr = inputs.Hdr;
+
     wil::com_ptr<ID3DDeviceContextState> engineState;
     GPass.Context1->SwapDeviceContextState(GPass.OurState.get(), engineState.put());
 
-    if (VerifyDlssFeature(GPass.Context, inputs.Rect.Width(), inputs.Rect.Height()) && VerifyDlssTextures(inputs.Rect)) {
+    if (VerifyDlssFeature(GPass.Context, feature) && VerifyDlssTextures(inputs.Rect, inputs.OutputRect)) {
         WriteMotionVectors(inputs);
 
         if (inputs.Probe) {
@@ -351,12 +388,13 @@ void RunDlssPass(const DlssPassInputs &inputs) {
         dlss.Reset = inputs.Reset;
 
         if (EvaluateDlss(GPass.Context, dlss)) {
-            if (inputs.Probe) {
+            // the upscale input is ldr, the probe cant copy that next to our float output
+            if (inputs.Probe && inputs.Hdr) {
                 ProbeOutput(inputs.Color.get(), inputs.Rect);
             }
 
-            if (VerifyColorTarget(inputs.Color.get())) {
-                WriteSceneColor(inputs.Rect);
+            if (VerifyColorTarget(inputs.Output.get())) {
+                WriteDlssOutput(inputs.OutputRect);
                 working = true;
             }
         }

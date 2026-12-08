@@ -19,8 +19,7 @@ namespace {
     NVSDK_NGX_Parameter* GParameters = nullptr;
 
     NVSDK_NGX_Handle* GFeature = nullptr;
-    int GFeatureWidth = 0;
-    int GFeatureHeight = 0;
+    std::optional<DlssFeatureDesc> GFeatureDesc;
 
     std::optional<NVSDK_NGX_Result> GLastEvaluate;
 
@@ -32,6 +31,21 @@ namespace {
         }
 
         spdlog::debug("ngx: {}", text);
+    }
+
+    NVSDK_NGX_PerfQuality_Value PerfQuality(DlssMode mode) {
+        switch (mode) {
+            case DlssMode::Quality:
+                return NVSDK_NGX_PerfQuality_Value_MaxQuality;
+            case DlssMode::Balanced:
+                return NVSDK_NGX_PerfQuality_Value_Balanced;
+            case DlssMode::Performance:
+                return NVSDK_NGX_PerfQuality_Value_MaxPerf;
+            case DlssMode::UltraPerformance:
+                return NVSDK_NGX_PerfQuality_Value_UltraPerformance;
+            default:
+                return NVSDK_NGX_PerfQuality_Value_DLAA;
+        }
     }
 }
 
@@ -76,8 +90,8 @@ bool InitDlss(ID3D11Device* device) {
     return available != 0;
 }
 
-bool VerifyDlssFeature(ID3D11DeviceContext *context, int width, int height) {
-    if (width == GFeatureWidth && height == GFeatureHeight) {
+bool VerifyDlssFeature(ID3D11DeviceContext *context, const DlssFeatureDesc& desc) {
+    if (desc == GFeatureDesc) {
         return GFeature != nullptr;
     }
 
@@ -86,30 +100,34 @@ bool VerifyDlssFeature(ID3D11DeviceContext *context, int width, int height) {
         GFeature = nullptr;
     }
 
-    //cache failed sizes
-    GFeatureWidth = width;
-    GFeatureHeight = height;
+    //cache failed ones too
+    GFeatureDesc = desc;
 
     NVSDK_NGX_DLSS_Create_Params create = {};
 
-    create.Feature.InWidth = width;
-    create.Feature.InHeight = height;
-    create.Feature.InTargetWidth = width;
-    create.Feature.InTargetHeight = height;
-    create.Feature.InPerfQualityValue = NVSDK_NGX_PerfQuality_Value_DLAA;
+    create.Feature.InWidth = desc.RenderWidth;
+    create.Feature.InHeight = desc.RenderHeight;
+    create.Feature.InTargetWidth = desc.OutputWidth;
+    create.Feature.InTargetHeight = desc.OutputHeight;
+    create.Feature.InPerfQualityValue = PerfQuality(desc.Mode);
 
-    create.InFeatureCreateFlags = NVSDK_NGX_DLSS_Feature_Flags_IsHDR | NVSDK_NGX_DLSS_Feature_Flags_MVLowRes | NVSDK_NGX_DLSS_Feature_Flags_DepthInverted | NVSDK_NGX_DLSS_Feature_Flags_AutoExposure;
+    create.InFeatureCreateFlags = NVSDK_NGX_DLSS_Feature_Flags_MVLowRes | NVSDK_NGX_DLSS_Feature_Flags_DepthInverted;
+
+    if (desc.Hdr) {
+        create.InFeatureCreateFlags |= NVSDK_NGX_DLSS_Feature_Flags_IsHDR | NVSDK_NGX_DLSS_Feature_Flags_AutoExposure;
+    }
+
     NVSDK_NGX_Result result = NGX_D3D11_CREATE_DLSS_EXT(context, &GFeature, GParameters, &create);
 
     if (NVSDK_NGX_FAILED(result)) {
-        spdlog::error("dlss: create feature {}x{} failed {:#x}", width, height, static_cast<unsigned>(result));
+        spdlog::error("dlss: create feature {}x{} -> {}x{} failed {:#x}", desc.RenderWidth, desc.RenderHeight, desc.OutputWidth, desc.OutputHeight, static_cast<unsigned>(result));
 
         GFeature = nullptr;
 
         return false;
     }
 
-    spdlog::info("dlss: feature created {}x{} DLAA", width, height);
+    spdlog::info("dlss: feature created {}x{} -> {}x{} {}{}", desc.RenderWidth, desc.RenderHeight, desc.OutputWidth, desc.OutputHeight, DlssModeName(desc.Mode), desc.Hdr ? " hdr" : "");
 
     return true;
 }
