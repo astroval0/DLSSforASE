@@ -201,6 +201,9 @@ namespace {
 
                 GDebugBox = AddControl(window, L"BUTTON", L"Debug log", BS_AUTOCHECKBOX, 346, 270, 90, 20, IdDebugLog);
 
+                // the dlss sdk license wants the credit where people see it
+                AddControl(window, L"STATIC", L"Uses NVIDIA DLSS. Not affiliated with or endorsed by NVIDIA.", SS_LEFT, 16, 304, 420, 18, 0);
+
                 UseLauncherLog("launcher");
                 spdlog::info("DLSSforASE {} by AstroVal0 :D", DLSSFORASE_VERSION);
 
@@ -280,7 +283,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
 
     HWND window = CreateWindowW(windowClass.lpszClassName, L"Astro's DLSS for ASE v" DLSSFORASE_VERSION_W,
                                 WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX, CW_USEDEFAULT, CW_USEDEFAULT,
-                                470, 350,
+                                470, 380,
                                 nullptr, nullptr, instance, nullptr);
 
     ShowWindow(window, showCommand);
