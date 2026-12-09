@@ -7,5 +7,9 @@ NOTICE file and credit "AstroVal0's DLSSforASE" with a link to the repo.
 
 Third party stuff:
 - MinHook, Copyright (C) 2009-2017 Tsuda Kageyu. BSD 2-Clause license.
-- NVIDIA DLSS SDK (third_party/dlss/NVIDIA-LICENSE.txt)
+- NVIDIA DLSS SDK and nvngx_dlss.dll, Copyright (c) NVIDIA Corporation. NVIDIA RTX SDKs license
+  (LICENSE.txt in the SDK, NVIDIA-DLSS-LICENSE.txt in the release zip), not covered by Apache-2.0.
+  NVIDIA and DLSS are trademarks of NVIDIA Corporation.
+- spdlog, Copyright (c) 2016 Gabi Melman. MIT license.
+- {fmt}, Copyright (c) 2012 - present, Victor Zverovich and {fmt} contributors. MIT license.
 - WIL (Windows Implementation Libraries), Copyright (c) Microsoft Corporation. MIT license.
