@@ -24,6 +24,13 @@ namespace {
         UINT Height;
     };
 
+    struct GpuTimer {
+        wil::com_ptr<ID3D11Query> Disjoint;
+        wil::com_ptr<ID3D11Query> Begin;
+        wil::com_ptr<ID3D11Query> End;
+        bool Pending = false;
+    };
+
     struct PassState {
         bool Tried = false;
         bool Ready = false;
@@ -52,6 +59,12 @@ namespace {
         wil::com_ptr<ID3D11Texture2D> OutputProbe;
         wil::com_ptr<ID3D11Texture2D> MotionProbe;
 
+        // a few in flight so reading them never waits on the gpu
+        GpuTimer Timers[4];
+        int NextTimer = 0;
+        double GpuMilliseconds = 0.0;
+        int GpuFrames = 0;
+
         // just a ptr to check if the target changed, ColorRTV keeps the texture alive
         ID3D11Resource* ColorTarget = nullptr;
         wil::com_ptr<ID3D11RenderTargetView> ColorRTV;
@@ -62,6 +75,70 @@ namespace {
     // render thread reads this to decide if the engine aa can go
     std::atomic<bool> GWorking = false;
     std::atomic<bool> GFailed = false;
+
+    void CollectGpuTimers() {
+        for (GpuTimer& timer : GPass.Timers) {
+            if (!timer.Pending) {
+                continue;
+            }
+
+            D3D11_QUERY_DATA_TIMESTAMP_DISJOINT disjoint = {};
+            UINT64 begin = 0;
+            UINT64 end = 0;
+
+            if (GPass.Context->GetData(timer.Disjoint.get(), &disjoint, sizeof(disjoint), D3D11_ASYNC_GETDATA_DONOTFLUSH) != S_OK ||
+                GPass.Context->GetData(timer.Begin.get(), &begin, sizeof(begin), D3D11_ASYNC_GETDATA_DONOTFLUSH) != S_OK ||
+                GPass.Context->GetData(timer.End.get(), &end, sizeof(end), D3D11_ASYNC_GETDATA_DONOTFLUSH) != S_OK) {
+                continue;
+            }
+
+            timer.Pending = false;
+
+            if (disjoint.Disjoint || disjoint.Frequency == 0 || end <= begin) {
+                continue;
+            }
+
+            GPass.GpuMilliseconds += static_cast<double>(end - begin) * 1000.0 / static_cast<double>(disjoint.Frequency);
+            ++GPass.GpuFrames;
+        }
+    }
+
+    // nullptr when every timer is still waiting on the gpu
+    GpuTimer* BeginGpuTimer() {
+        GpuTimer& timer = GPass.Timers[GPass.NextTimer];
+
+        if (timer.Pending) {
+            return nullptr;
+        }
+
+        if (!timer.Disjoint) {
+            CD3D11_QUERY_DESC disjoint(D3D11_QUERY_TIMESTAMP_DISJOINT);
+            CD3D11_QUERY_DESC timestamp(D3D11_QUERY_TIMESTAMP);
+
+            if (FAILED(GPass.Device->CreateQuery(&disjoint, timer.Disjoint.put())) || FAILED(GPass.Device->CreateQuery(&timestamp, timer.Begin.put())) || FAILED(GPass.Device->CreateQuery(&timestamp, timer.End.put()))) {
+                timer.Disjoint.reset();
+                return nullptr;
+            }
+        }
+
+        GPass.NextTimer = (GPass.NextTimer + 1) % static_cast<int>(std::size(GPass.Timers));
+
+        GPass.Context->Begin(timer.Disjoint.get());
+        GPass.Context->End(timer.Begin.get());
+
+        return &timer;
+    }
+
+    void EndGpuTimer(GpuTimer* timer) {
+        if (!timer) {
+            return;
+        }
+
+        GPass.Context->End(timer->End.get());
+        GPass.Context->End(timer->Disjoint.get());
+
+        timer->Pending = true;
+    }
 }
 
 bool InitPass() {
@@ -370,6 +447,13 @@ void RunDlssPass(const DlssPassInputs &inputs) {
     wil::com_ptr<ID3DDeviceContextState> engineState;
     GPass.Context1->SwapDeviceContextState(GPass.OurState.get(), engineState.put());
 
+    GpuTimer* timer = nullptr;
+
+    if (inputs.Debug) {
+        CollectGpuTimers();
+        timer = BeginGpuTimer();
+    }
+
     if (VerifyDlssFeature(GPass.Context, feature) && VerifyDlssTextures(inputs.Rect, inputs.OutputRect)) {
         WriteMotionVectors(inputs);
 
@@ -399,6 +483,15 @@ void RunDlssPass(const DlssPassInputs &inputs) {
                 working = true;
             }
         }
+    }
+
+    EndGpuTimer(timer);
+
+    if (inputs.Probe && GPass.GpuFrames > 0) {
+        spdlog::info("dlss pass: {:.2f} ms on the gpu, average of {} frames", GPass.GpuMilliseconds / GPass.GpuFrames, GPass.GpuFrames);
+
+        GPass.GpuMilliseconds = 0.0;
+        GPass.GpuFrames = 0;
     }
 
     // we dont want to wipe the engines bindings

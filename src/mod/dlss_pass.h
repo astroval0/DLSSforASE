@@ -22,6 +22,7 @@ struct DlssPassInputs {
     DirectX::XMFLOAT4X4 ClipToPrevClip = {};
     bool Reset = false;
 
+    bool Debug = false;
     bool Probe = false;
 
     wil::com_ptr<ID3D11Resource> Color;
