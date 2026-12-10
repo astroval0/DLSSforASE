@@ -143,6 +143,7 @@ namespace {
         int numViews = std::min(Field<int>(renderer, offset::SceneRenderer_Views + 8), 4);
         float before[4][2] = {};
         int phases = 0;
+        bool mainView = false;
 
         for (int i = 0; i < numViews; ++i) {
             FViewInfo* view = ViewAt(renderer, i);
@@ -152,6 +153,8 @@ namespace {
             before[i][1] = proj.M[2][1];
 
             if (dlss && IsMainView(view)) {
+                mainView = true;
+
                 // we need jittered projection for DLSS, thankfully they left some of that code in.
                 Field<uint8_t>(view, offset::View_AntiAliasingMethod) = AAM_TemporalAA;
 
@@ -169,7 +172,10 @@ namespace {
             }
         }
 
-        ApplyJitterPhases(phases);
+        // scene captures come through here too and would put the engine count back every time
+        if (mainView || !dlss) {
+            ApplyJitterPhases(phases);
+        }
 
         GViewSetupOriginal(renderer, cmdList);
 
