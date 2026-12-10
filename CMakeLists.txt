@@ -68,3 +68,12 @@ add_shader(DLSSforASE_Mod src/mod/shaders/write_color.hlsl main ps_5_0 WriteColo
 add_shader(DLSSforASE_Mod src/mod/shaders/motion_vectors.hlsl main cs_5_0 MotionVectorsCS)
 add_custom_command(TARGET DLSSforASE_Mod POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different ${DLSS_SDK}/lib/Windows_x86_64/rel/nvngx_dlss.dll $<TARGET_FILE_DIR:DLSSforASE_Mod>)
 add_dependencies(DLSSforASE DLSSforASE_Mod)
+
+# cmake --build <build dir> --target package makes the release zip
+install(FILES $<TARGET_FILE:DLSSforASE> $<TARGET_FILE:DLSSforASE_Mod> ${DLSS_SDK}/lib/Windows_x86_64/rel/nvngx_dlss.dll README.md LICENSE NOTICE DESTINATION .)
+install(FILES ${DLSS_SDK}/LICENSE.txt DESTINATION . RENAME NVIDIA-DLSS-LICENSE.txt)
+
+set(CPACK_GENERATOR ZIP)
+set(CPACK_PACKAGE_FILE_NAME DLSSforASE-${PROJECT_VERSION})
+set(CPACK_INCLUDE_TOPLEVEL_DIRECTORY OFF)
+include(CPack)
